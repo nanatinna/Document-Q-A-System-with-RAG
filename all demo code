@@ -1,0 +1,77 @@
+#-----API key Part-----
+apiKey = "Your API"
+# Set the API key
+os.environ["OPENAI_API_KEY"] = apiKey
+
+# Document Splitting
+from langchain_community.document_loaders import PyPDFLoader
+
+!pip install gdown
+!gdown --id 1MmPSIzglzn7hxW6SPBOEI2r6fJjfGVLB -O /content/lecture10.pdf
+
+# Load PDF
+loaders = [
+    PyPDFLoader("/content/lecture10.pdf")
+]
+docs = []
+for loader in loaders:
+    docs.extend(loader.load())
+
+# Split
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+text_splitter = RecursiveCharacterTextSplitter(
+    chunk_size = 500,
+    chunk_overlap = 50
+)
+
+splits = text_splitter.split_documents(docs)
+len(splits)
+
+# Initialize OpenAIEmbeddings with the API key
+embedding = OpenAIEmbeddings(openai_api_key=apiKey)
+
+# Vectorstores
+from langchain_community.vectorstores import Chroma
+persist_directory = '/content/chroma_db/' # Changed persist_directory to a more reliable path
+!rm -rf $persist_directory  # remove old database files if any
+vectordb = Chroma.from_documents(
+    documents=splits,
+    embedding=embedding,
+    persist_directory=persist_directory
+)
+
+print(vectordb._collection.count())
+
+# Question Answering (these are just example)
+llm_name = "gpt-3.5-turbo"
+question = [
+    "1. What is the definition of an agentic AI workflow provided in the lecture?"
+    "2. Which specific coding benchmark is used to demonstrate the performance benefits of agentic workflows?"
+    "3. What are the three degrees of autonomy in Agentic AI described in Module 1?"
+    "4. In the context of a 'Highly autonomous' agent, how does the system handle tool creation?"
+    "5. What are the four main building blocks or modules of the course outlined in the introduction?"
+    "6. What is the primary objective of the 'Reflection Design Pattern' discussed in Module 2?"
+    "7. In the essay-writing example, what distinguishes the agentic workflow from the zero-shot approach?"
+    "8. Name two of the five marketing agent scenarios proposed for the workshop decomposition exercise."
+    "9. What three questions must be answered for each step when decomposing a task in the workshop exercise?"
+    "10. In Assignment 10, what specific dataset is used to apply the reflection workflow?"
+]
+docs = vectordb.similarity_search(question[0],k=3)
+len(docs)
+
+docs[0], docs[1], docs[2]
+
+from langchain.chat_models import ChatOpenAI
+llm = ChatOpenAI(model_name=llm_name, temperature=0, openai_api_key=apiKey)
+
+# RetrievalQA chain
+from langchain.chains import RetrievalQA
+qa_chain = RetrievalQA.from_chain_type( #using stuff by default
+    llm,
+    retriever=vectordb.as_retriever()
+)
+
+for q in question:
+    print(f"Question: {q}")
+    result = qa_chain({"query": q})
+    print(f"Answer: {result['result']}\n")
